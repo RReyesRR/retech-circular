@@ -4,9 +4,10 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Battery, Check, FileBadge, Gavel, Leaf, PackageSearch, RefreshCw, ShoppingCart } from "lucide-react";
-import { formatCOP, formatNumber, normalizeProduct, supabase } from "@/lib/supabase";
+import { formatCOP, formatNumber, normalizeProduct, passportPath, supabase } from "@/lib/supabase";
 import { useStore } from "@/context/StoreContext";
 import BatteryBar from "@/components/BatteryBar";
+import ConditionBadge from "@/components/ConditionBadge";
 import ConfigNotice from "@/components/ConfigNotice";
 import type { Product, SaleType } from "@/types";
 
@@ -62,7 +63,10 @@ function ProductCard({ product }: { product: Product }) {
       </Link>
 
       <div className="flex flex-1 flex-col p-5">
-        <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{product.category}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{product.category}</p>
+          <ConditionBadge grade={product.condition_grade} size="sm" />
+        </div>
         <h2 className="mt-1 line-clamp-2 text-base font-semibold text-gray-900">{product.name}</h2>
 
         <p className="mt-3 text-xl font-bold text-gray-900">
@@ -76,9 +80,15 @@ function ProductCard({ product }: { product: Product }) {
               <span className="inline-flex items-center gap-1 text-gray-600">
                 <Battery className="h-3.5 w-3.5" /> Batería
               </span>
-              <span className="font-semibold text-gray-900">{product.battery_health} %</span>
+              <span className="font-semibold text-gray-900">
+                {product.battery_details ? `${product.battery_health} %` : "No aplica"}
+              </span>
             </div>
-            <BatteryBar value={product.battery_health} />
+            {product.battery_details ? (
+              <BatteryBar value={product.battery_health} />
+            ) : (
+              <div className="h-1.5 w-full rounded-full bg-gray-100" />
+            )}
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
             <Leaf className="h-3.5 w-3.5" /> {formatNumber(product.co2_saved_kg)} kg CO₂ evitados
@@ -87,7 +97,7 @@ function ProductCard({ product }: { product: Product }) {
 
         <div className="mt-5 grid grid-cols-2 gap-2 pt-1">
           <Link
-            href={`/producto/${product.id}`}
+            href={passportPath(product.id)}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
           >
             <FileBadge className="h-4 w-4 text-emerald-600" /> Pasaporte DPP

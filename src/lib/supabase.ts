@@ -66,7 +66,28 @@ export function normalizeProduct(row: Product): Product {
     battery_health: Number(row.battery_health),
     usage_hours: Number(row.usage_hours),
     co2_saved_kg: Number(row.co2_saved_kg),
+    e_waste_avoided_kg: row.e_waste_avoided_kg == null ? null : Number(row.e_waste_avoided_kg),
+    warranty_months: Number(row.warranty_months ?? 6),
+    condition_grade: row.condition_grade ?? "grado_a",
+    specs: Array.isArray(row.specs) ? row.specs : [],
+    refurbishment_history: Array.isArray(row.refurbishment_history) ? row.refurbishment_history : [],
+    parts_replaced: Array.isArray(row.parts_replaced) ? row.parts_replaced : [],
+    quality_tests: Array.isArray(row.quality_tests) ? row.quality_tests : [],
   };
+}
+
+/** Formatea una fecha "AAAA-MM-DD" (sin hora) sin desfase de zona horaria. */
+export function formatShortDate(value: string): string {
+  const [y, m, d] = value.slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return value;
+  return new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(y, m - 1, d)),
+  );
+}
+
+/** URL del Pasaporte Digital dentro de la página del producto (destino del QR). */
+export function passportPath(id: string): string {
+  return `/producto/${id}?vista=pasaporte`;
 }
 
 export function normalizeOrder(row: Order): Order {

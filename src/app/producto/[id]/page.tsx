@@ -3,25 +3,37 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useParams } from "next/navigation";
-import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
   Battery,
   Check,
-  ClipboardList,
   Clock,
+  FileBadge,
   Gavel,
   Leaf,
+  ListChecks,
   Loader2,
-  QrCode,
   ShieldCheck,
   ShoppingCart,
 } from "lucide-react";
-import { formatCOP, formatNumber, isSupabaseConfigured, normalizeProduct, supabase } from "@/lib/supabase";
+import {
+  formatCOP,
+  formatNumber,
+  isSupabaseConfigured,
+  normalizeProduct,
+  passportPath,
+  supabase,
+} from "@/lib/supabase";
 import { useStore } from "@/context/StoreContext";
+import { getGrade } from "@/config/grades";
 import BatteryBar from "@/components/BatteryBar";
+import ConditionBadge from "@/components/ConditionBadge";
 import ConfigNotice from "@/components/ConfigNotice";
+import DigitalPassport from "@/components/product/DigitalPassport";
+import SpecSheet from "@/components/product/SpecSheet";
 import type { Product } from "@/types";
+
+type Tab = "ficha" | "pasaporte";
 
 const POLL_MS = 15000;
 
@@ -176,8 +188,10 @@ export default function ProductoPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pageUrl, setPageUrl] = useState("");
+  const [qrUrl, setQrUrl] = useState("");
   const [added, setAdded] = useState(false);
+  const [tab, setTab] = useState<Tab>("ficha");
+  const [scrollPending, setScrollPending] = useState(false);
 
   const fetchProduct = useCallback(
     async (silent = false) => {
@@ -199,10 +213,32 @@ export default function ProductoPage() {
   );
 
   useEffect(() => {
+    // El QR siempre apunta a la vista de pasaporte de este producto.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPageUrl(window.location.href);
+    setQrUrl(`${window.location.origin}${passportPath(id)}`);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("vista") === "pasaporte" || window.location.hash === "#pasaporte") {
+      setTab("pasaporte");
+      setScrollPending(true);
+    }
     fetchProduct();
-  }, [fetchProduct]);
+  }, [fetchProduct, id]);
+
+  // Al llegar desde el QR, desplaza la vista al pasaporte una vez cargado el producto.
+  useEffect(() => {
+    if (!scrollPending || !product) return;
+    const el = document.getElementById("detalles");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setScrollPending(false);
+  }, [scrollPending, product]);
+
+  const openTab = (next: Tab, scroll = false) => {
+    setTab(next);
+    const url = next === "pasaporte" ? passportPath(id) : `/producto/${id}`;
+    window.history.replaceState(null, "", url);
+    if (scroll) setScrollPending(true);
+  };
 
   // Puja en vivo: suscripción Realtime a cambios del producto + sondeo de respaldo.
   const isAuction = product?.sale_type === "subasta";
@@ -274,6 +310,7 @@ export default function ProductoPage() {
               <span className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600">
                 {product.category}
               </span>
+              <ConditionBadge grade={product.condition_grade} />
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
                   isAuction ? "border-amber-200 bg-amber-50 text-amber-700" : "border-sky-200 bg-sky-50 text-sky-700"
@@ -290,7 +327,7 @@ export default function ProductoPage() {
               <p className="text-sm text-gray-500">{isAuction ? "Puja más alta actual" : "Precio"}</p>
               <p className="mt-1 text-3xl font-bold text-gray-900">{formatCOP(product.price)}</p>
               <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Garantía de 6 meses · IVA incluido
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Garantía de {product.warranty_months} meses · IVA incluido
               </p>
 
               <div className="mt-5">
@@ -320,31 +357,43 @@ export default function ProductoPage() {
             </div>
           </section>
 
-          {/* Columna derecha: Pasaporte Digital */}
+          {/* Columna derecha: resumen del pasaporte */}
           <aside className="rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-24">
             <div className="flex items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-6 py-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Certificado técnico</p>
-                <h2 className="text-lg font-bold text-gray-900">Pasaporte Digital del Producto (DPP)</h2>
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Resumen certificado</p>
+                <h2 className="text-lg font-bold text-gray-900">Pasaporte Digital del Producto</h2>
               </div>
-              <QrCode className="h-6 w-6 text-emerald-600" />
+              <FileBadge className="h-6 w-6 text-emerald-600" />
             </div>
 
-            <div className="space-y-6 p-6">
+            <div className="space-y-5 p-6">
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-gray-700">Estado</span>
+                  <ConditionBadge grade={product.condition_grade} />
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-gray-600">
+                  {getGrade(product.condition_grade).definition}
+                </p>
+              </div>
+
               <div>
                 <div className="mb-2 flex items-center justify-between text-sm">
                   <span className="inline-flex items-center gap-2 font-medium text-gray-700">
                     <Battery className="h-4 w-4 text-emerald-600" /> Salud de batería
                   </span>
-                  <span className="font-bold text-gray-900">{product.battery_health} %</span>
+                  <span className="font-bold text-gray-900">
+                    {product.battery_details ? `${product.battery_health} %` : "No aplica"}
+                  </span>
                 </div>
-                <BatteryBar value={product.battery_health} size="md" />
+                {product.battery_details && <BatteryBar value={product.battery_health} size="md" />}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
                   <p className="flex items-center gap-1.5 text-xs text-gray-500">
-                    <Clock className="h-3.5 w-3.5" /> Horas de uso certificadas
+                    <Clock className="h-3.5 w-3.5" /> Horas de uso
                   </p>
                   <p className="mt-1 text-xl font-bold text-gray-900">{formatNumber(product.usage_hours)} h</p>
                 </div>
@@ -356,35 +405,85 @@ export default function ProductoPage() {
                 </div>
               </div>
 
-              <div>
-                <p className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                  <ClipboardList className="h-4 w-4 text-gray-500" /> Bitácora de reacondicionamiento
-                </p>
-                <p className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm leading-relaxed text-gray-600">
-                  {product.maintenance_log}
-                </p>
-              </div>
+              <ul className="space-y-1.5 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  {product.refurbishment_history.length} etapas de reacondicionamiento registradas
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  {product.parts_replaced.length > 0
+                    ? `${product.parts_replaced.length} piezas reemplazadas y documentadas`
+                    : "Componentes 100 % originales"}
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  {product.data_wipe ? "Borrado de datos certificado" : "Sin almacenamiento de datos"}
+                </li>
+              </ul>
 
-              <div className="flex flex-col items-center gap-4 rounded-xl border border-emerald-200 bg-white p-5 sm:flex-row">
-                <div className="rounded-lg border border-gray-200 bg-white p-2">
-                  {pageUrl ? (
-                    <QRCodeSVG value={pageUrl} size={128} level="M" fgColor="#111827" />
-                  ) : (
-                    <div className="h-32 w-32 animate-pulse bg-gray-100" />
-                  )}
-                </div>
-                <div className="text-center sm:text-left">
-                  <p className="text-sm font-semibold text-gray-900">Verifica este pasaporte</p>
-                  <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                    Escanea el código QR para consultar la hoja de vida de este equipo desde cualquier
-                    dispositivo.
-                  </p>
-                  <p className="mt-2 break-all font-mono text-[10px] text-gray-400">ID: {product.id}</p>
-                </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => openTab("pasaporte", true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                >
+                  <FileBadge className="h-4 w-4" /> Ver pasaporte completo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTab("ficha", true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 transition hover:bg-gray-50"
+                >
+                  <ListChecks className="h-4 w-4" /> Ficha técnica
+                </button>
               </div>
             </div>
           </aside>
         </div>
+      )}
+
+      {product && !loading && !notFound && (
+        <section id="detalles" className="mt-12 scroll-mt-24">
+          <div role="tablist" aria-label="Detalles del equipo" className="flex gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 sm:inline-flex">
+            {(
+              [
+                { id: "ficha", label: "Ficha técnica", icon: ListChecks },
+                { id: "pasaporte", label: "Pasaporte digital", icon: FileBadge },
+              ] as const
+            ).map(({ id: tabId, label, icon: Icon }) => {
+              const active = tab === tabId;
+              return (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`panel-${tabId}`}
+                  onClick={() => openTab(tabId)}
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition sm:flex-none ${
+                    active ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active ? "text-emerald-600" : ""}`} /> {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-6">
+            {tab === "pasaporte" ? (
+              <div id="panel-pasaporte" role="tabpanel">
+                <div id="pasaporte" />
+                <DigitalPassport product={product} qrUrl={qrUrl} />
+              </div>
+            ) : (
+              <div id="panel-ficha" role="tabpanel">
+                <SpecSheet product={product} />
+              </div>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );
